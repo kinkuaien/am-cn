@@ -1,6 +1,9 @@
 """Offline checks. No network traffic or live Music operations."""
 
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import catalog
@@ -101,8 +104,17 @@ class Lookup(unittest.TestCase):
                 online.destination_name(lambda rows=rows: rows, PID)
 
     def test_writes_are_serialized(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        if sys.platform == "win32":
+            self.enterContext(patch.object(server, "storage", return_value=root))
+        else:
+            target = root / "test.lock"
+            target.touch()
+            self.enterContext(patch.object(server, "__file__", str(target)))
         with server.writing(), self.assertRaises(RuntimeError), server.writing():
             self.fail()
+        with server.writing():
+            pass
 
 
 @patch.object(online, "resolve", side_effect=fake_resolve)

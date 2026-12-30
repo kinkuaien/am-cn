@@ -1,21 +1,35 @@
-import fcntl
 import json
+import os
 import re
 import subprocess
+import sys
 import time
 import tomllib
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
+from mcp.server.fastmcp import FastMCP
+
 import catalog
 import online
 from bridge import _escape_for_applescript, create_playlist, run_applescript
-from mcp.server.fastmcp import FastMCP
+
+WEB = sys.platform == "win32" or os.getenv("AM_CN_BACKEND") == "web"
+
+if sys.platform == "win32":
+    import msvcrt
+
+    from webplayer import storage
+else:
+    import fcntl
+
+if WEB:
+    from webplayer import invoke
 
 mcp = FastMCP(
     "am-cn",
-    instructions="管理 Mac 音乐歌单。对于资料库外歌曲，用 search_cn 取得国区歌曲编号后调用 add_catalog_tracks，逐首核对 results。资料库及订阅歌单的本地 ID 可直接用 edit_playlist。",
+    instructions="管理 Apple Music 国区歌单。Windows 使用网页登录后的云端 ID，Mac 默认使用本机 ID。对于资料库外歌曲，用 search_cn 取得国区歌曲编号后调用 add_catalog_tracks，逐首核对 results。资料库及订阅歌单的歌曲 ID 可直接用 edit_playlist。结果未确认时请先回读，勿重复写入。",
 )
 mcp._mcp_server.version = tomllib.loads(
     Path(__file__).with_name("pyproject.toml").read_text()
@@ -25,6 +39,21 @@ mcp._mcp_server.version = tomllib.loads(
 @contextmanager
 def writing():
     # Different Codex sessions may launch separate stdio servers.
+    if sys.platform == "win32":
+        path = storage() / "session.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as guard:
+            guard.seek(0)
+            try:
+                msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise RuntimeError("另一个会话正在访问音乐服务，请稍后再试") from exc
+            try:
+                yield
+            finally:
+                guard.seek(0)
+                msvcrt.locking(guard.fileno(), msvcrt.LK_UNLCK, 1)
+        return
     with open(__file__, "rb") as guard:
         try:
             fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -91,7 +120,10 @@ def execute(body):
 
 @mcp.tool()
 def list_playlists() -> list[dict]:
-    """列出 Mac 音乐歌单。ordinary 表示普通列表，订阅列表可能仍为只读。"""
+    """列出 Apple Music 歌单。ordinary 表示普通列表，订阅列表可能仍为只读。"""
+    if WEB:
+        with writing():
+            return invoke("list_playlists")
     return read()
 
 
@@ -103,7 +135,17 @@ def tracks(
     limit: int = 50,
     include_subscriptions: bool = False,
 ) -> dict:
-    """分页浏览或按空格分词搜索资料库。指定 playlist_id 时仅查该列表，返回本地歌曲 ID。include_subscriptions 可搜索已订阅歌单中的资料库外歌曲，结果可用于 edit_playlist。"""
+    """分页浏览或按空格分词搜索资料库。指定 playlist_id 时仅查该列表，返回本平台的歌曲 ID。include_subscriptions 可搜索已订阅歌单中的资料库外歌曲，结果可用于 edit_playlist。"""
+    if WEB:
+        with writing():
+            return invoke(
+                "tracks",
+                query=query,
+                playlist_id=playlist_id,
+                offset=offset,
+                limit=limit,
+                include_subscriptions=include_subscriptions,
+            )
     rows = read(valid(playlist_id) if playlist_id else "library")
     if include_subscriptions:
         if playlist_id:
@@ -123,7 +165,10 @@ def tracks(
 
 @mcp.tool()
 def new_playlist(name: str) -> dict:
-    """创建空白普通歌单，返回本地歌单 ID。"""
+    """创建空白普通歌单，返回本平台歌单 ID。Windows 为 p. 开头的云端 ID，Mac 默认是 16 位本地 ID。"""
+    if WEB:
+        with writing():
+            return invoke("new_playlist", name=name)
     with writing():
         check_name(name)
         ok, pid = create_playlist(name)
@@ -134,7 +179,10 @@ def new_playlist(name: str) -> dict:
 
 @mcp.tool()
 def rename_playlist(playlist_id: str, name: str) -> dict:
-    """按本地 ID 重命名用户自己的普通歌单。"""
+    """按歌单 ID 重命名用户自己的普通歌单。"""
+    if WEB:
+        with writing():
+            return invoke("rename_playlist", playlist_id=playlist_id, name=name)
     with writing():
         check_name(name)
         execute(
@@ -153,7 +201,15 @@ def rename_playlist(playlist_id: str, name: str) -> dict:
 def edit_playlist(
     playlist_id: str, action: Literal["add", "remove"], track_ids: list[str]
 ) -> dict:
-    """按资料库或已订阅歌单的本地歌曲 ID 增减 1–25 首。跳过已存在的添加，每个 ID 最多移出一次，不删除资料库歌曲。"""
+    """按 tracks 返回的歌曲 ID 增减 1–25 首。Windows 可添加 i. 或 a. 开头的歌曲，移出时请从目标歌单读取 i. 开头的编号。跳过已存在的添加，不删除资料库歌曲。"""
+    if WEB:
+        with writing():
+            return invoke(
+                "edit_playlist",
+                playlist_id=playlist_id,
+                action=action,
+                track_ids=track_ids,
+            )
     with writing():
         dest = target(playlist_id)
         if not 1 <= len(track_ids) <= 25:
@@ -217,7 +273,15 @@ def search_cn(query: str) -> list[dict]:
 def add_catalog_tracks(
     playlist_id: str, catalog_ids: list[str], dry_run: bool = False
 ) -> dict:
-    """将国区在线歌曲直接加入用户指定的普通歌单，无需先收藏。每批 1–5 个十进制歌曲 ID 或国区歌曲链接。dry_run=True 只检查元数据、权限和重复项。会在 Mac 音乐中打开歌曲页，遵循系统资料库设置。仅 added 表示回读确认，unverified 请先查歌单，勿盲目重试。"""
+    """将国区在线歌曲直接加入用户指定的普通歌单，无需先收藏。每批 1–5 个十进制歌曲 ID 或国区歌曲链接。dry_run=True 只检查元数据、权限和重复项。Mac 会打开歌曲页，Windows 使用独立浏览器会话。仅 added 表示回读确认，unverified 请先查歌单，勿盲目重试。"""
+    if WEB:
+        with writing():
+            return invoke(
+                "add_catalog_tracks",
+                playlist_id=playlist_id,
+                catalog_ids=catalog_ids,
+                dry_run=dry_run,
+            )
     with writing():
         return online.add(read, valid(playlist_id), catalog_ids, dry_run)
 

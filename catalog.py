@@ -3,8 +3,10 @@
 import json
 import re
 import subprocess
+import sys
 import unicodedata
 from urllib.parse import parse_qs, quote, urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener
 
 ROOT = "https://music.apple.com/cn/"
 DIGITS = re.compile(r"[1-9][0-9]{0,18}")
@@ -47,7 +49,22 @@ def local_proxy():
     return []
 
 
-def page(path):
+class AppleRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith(ROOT):
+            raise RuntimeError("国区页面跳转到其他站点或地区，已停止")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def public_page(path):
+    with build_opener(AppleRedirect()).open(ROOT + path, timeout=12) as response:
+        data = response.read(12582913)
+        if len(data) > 12582912:
+            raise RuntimeError("国区页面过大")
+        return data.decode("utf-8")
+
+
+def mac_page(path):
     args = [
         "/usr/bin/curl",
         "-q",
@@ -66,11 +83,13 @@ def page(path):
         *local_proxy(),
         ROOT + path,
     ]
+    return subprocess.check_output(args, text=True, stderr=subprocess.PIPE, timeout=14)
+
+
+def page(path):
     try:
-        html = subprocess.check_output(
-            args, text=True, stderr=subprocess.PIPE, timeout=14
-        )
-    except (subprocess.SubprocessError, OSError) as exc:
+        html = mac_page(path) if sys.platform == "darwin" else public_page(path)
+    except (subprocess.SubprocessError, OSError, UnicodeError) as exc:
         raise RuntimeError(
             "无法获取 Apple Music 国区页面，请检查网络及该歌曲是否在国区上架"
         ) from exc

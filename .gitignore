@@ -9,3 +9,6 @@ __pycache__/
 *.zip
 playlist-menu
 dist/
+browser-chrome/
+browser-msedge/
+session.lock
