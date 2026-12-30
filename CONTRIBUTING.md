@@ -52,12 +52,29 @@ AM-02 真实网页验证中，空歌单写入后同一分页地址短时仍返�
 4. 从仓库根目录执行 `python tools/package.py <新建输出目录>`。脚本读取当前 HEAD，按固定文件列表生成两份安装包，Windows 脚本使用 CRLF。核对包内文件及元数据，解压后再进行扫描、安装和握手。打包脚本保留在源码仓库，用户安装不需要 Git。
 5. 确认远端分支后推送，校验提交号。使用 `v版本号` 标签、完整中文更新日志和两个实测附件发布。GitHub 下载文件名使用 `am-cn-v版本号-windows.zip` 和 `am-cn-v版本号-macos.zip`，附件显示名使用与本地一致的中文文件名。回读正式版、标签、About、README，下载并比对两个附件的 SHA-256。
 
-### 交接快照 · 2026-12-30
+### AM-02 历史快照 · 2026-12-30
 
 AM-02 的开发及现有环境验证完成。main 基线 `92ac80b`，v0.3.0 本轮统一提交 Windows 网页后端、原生兼容改动、双平台安装与打包、测试及文档。发行状态以 [GitHub Releases](https://github.com/kinkuaien/am-cn/releases) 的对应标签和两个附件为准。
 
 优先补验原生 Windows 11 x64 的首次联网安装和 Edge、Chrome 登录。用普通用户身份解压到含中文和空格的目录，执行 `install.cmd`、`login.cmd`，新开会话按上述验收条件检查。当前没有完成 Windows 实机的账户写入验证。Windows ARM64、Intel Mac 和企业浏览器策略未验证。遇到网页结构变化，先复查只读结果，再在授权的临时歌单测试。
 
-## AM-03 · 2026-12-30 · Codex · 原生 Windows 验证中
+## AM-03 · 2026-12-30 · Codex · 原生 Windows 安装包验证通过
 
 基线为 main 的 0626257 和已发布 v0.3.0。目标是在 GitHub 托管的原生 Windows x64 机器上验证公开安装包及标准安装流程。验收需覆盖安装包 SHA-256、中文及空格路径、依赖安装、离线测试、独立配置中的 Codex 注册、七个工具握手、未登录拒绝、国区公开搜索、Edge 与 Chrome 的启动和隔离。全程不使用私人 Apple 账户，不上传浏览器资料。仅验证和文档变更沿用原版本和标签。
+
+### ADR-04 · 2026-12-30 · 已采用
+
+通过 [Windows release checks](https://github.com/kinkuaien/am-cn/actions/workflows/windows.yml) 验证发布包，便于发现打包遗漏、命令行转义和依赖安装问题。使用 [GitHub 的 Windows Server 2025 镜像](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md) 及 [setup-uv](https://github.com/astral-sh/setup-uv)。和本地 Wine 检查相比，可在全新 Windows x64 环境验证实际安装和预装浏览器。工作流仅手动触发，仓库权限为只读，不保存检出凭证和依赖缓存。可在 Actions 中停用该工作流，日常安装和离线测试不受影响。
+
+在 Actions 中选择该工作流和 main，点击 Run workflow，或使用 `gh workflow run windows.yml --ref main`。`tools/windows_ci.py` 检查的是脚本中指定的正式版，运行前核对 `VERSION` 和 `SHA256`。安装前先校验从 GitHub 下载的 ZIP，测试进程从解压目录导入发行版文件。升级验证目标时需同时更新版本号和独立核实过的摘要。仅更新测试脚本或工作流不会改动已发布的程序附件。
+
+### 交接快照 · 2026-12-30
+
+main 的 `97ce873` 添加验证脚本，`2b6bb67` 添加手动工作流。GitHub CLI 缺少修改工作流的权限，使用仓库所有者已登录的 GitHub 网页提交，经回读与本地 actionlint 验证过的文件一致。无需为运行测试扩大 CLI 权限。
+
+[首次运行](https://github.com/kinkuaien/am-cn/actions/runs/52736018308) 的 [Windows 作业](https://github.com/kinkuaien/am-cn/actions/runs/52736018308/job/163217270726) 在 1 分 10 秒内通过。环境为 Windows Server 2025 x64、Python 3.12.10、uv 0.12.3、Codex CLI 0.179.0。下载的 v0.3.0 ZIP 摘要与发布时一致。两种安装方式均通过相同的 42 项离线测试和 7 工具握手，未再出现 Wine 的文件解锁错误。另有 2 项集成测试通过。
+
+- 仅检查模式未写入 Codex 配置。正式安装后按注册路径启动服务，确认未登录时返回登录提示，并从国区公开曲库搜到目标歌曲。
+- Edge 和 Chrome 各自在空白临时目录启动，加载国区页面，验证未授权的 MusicKit 访问被阻止。
+
+本轮只修改测试、工作流和文档，v0.3.0 标签仍指向 `0626257`。尚未在 Windows 11 桌面执行交互登录和真实账户写入。后续需在获得授权的本地 Windows 设备上运行 `login.cmd`，只在临时歌单验证并清理。禁止把浏览器会话、密码或验证码带入 CI。

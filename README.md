@@ -10,10 +10,12 @@
 
 | 平台 | 使用方式 | 验证范围 |
 | --- | --- | --- |
-| Windows | 独立 Edge 或 Chrome 窗口登录，读写云端资料库。无需安装 Apple Music 客户端 | Windows x64 版 Python、uv、Codex CLI 在 Wine 下通过安装、注册、握手和国区搜歌。真实国区账户的网页读写在 Mac Chrome 上验证。尚未在原生 Windows 或 Edge 上登录实测 |
+| Windows | 独立 Edge 或 Chrome 窗口登录，读写云端资料库。无需安装 Apple Music 客户端 | [Windows Server 2025 x64 实测通过](https://github.com/kinkuaien/am-cn/actions/runs/52736018308/job/163217270726)，覆盖正式包安装、Codex 注册、MCP 握手、国区搜歌和双浏览器未登录检查 |
 | macOS | 使用本机「音乐」App，在线加歌通过原生菜单 | Apple 芯片 Mac 已验证，Intel Mac 未实测 |
 
 ## Windows 安装
+
+GitHub Actions 使用空白浏览器资料，不登录 Apple 账户。真实国区账户的歌单读写已在 Mac Chrome 上验证。Windows 11 桌面、交互登录及登录后的实际写入仍待验证。
 
 建议使用 Windows 11 x64、最新版 Edge 或 Chrome 以及已安装的 Codex CLI。请在 Windows 本机 PowerShell 中操作。浏览器支持范围见 [Playwright 系统要求](https://playwright.dev/python/docs/intro#system-requirements)。
 
